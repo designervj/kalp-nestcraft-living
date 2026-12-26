@@ -70,7 +70,7 @@ const pagesSlice = createSlice({
         state.allPages = publishedPages;
         state.isAllPageFetched = true;
         const data = publishedPages.find((page: Page) => page.slug === "home");
-        if (data) {
+        if (data && !state.currentPages?.content?.length && Array.isArray(data.content) && data.content.length > 0) {
           state.currentPages = data;
         }
       })
@@ -93,7 +93,7 @@ const pagesSlice = createSlice({
         state.allPages = publishedPages;
         state.isAllPageFetched = true;
         const data = publishedPages.find((page: Page) => page.slug === "home");
-        if (data) {
+        if (data && !state.currentPages?.content?.length && Array.isArray(data.content) && data.content.length > 0) {
           state.currentPages = data;
         }
        })

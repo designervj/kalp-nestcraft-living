@@ -70,7 +70,26 @@ export const getPageData = async (slug: string) => {
       "https://bizlive.kalptree.xyz"
     ).replace(/\/$/, "");
 
-    // 1. First attempt: CMS Pages API (with no-store cache)
+    // 1. First attempt: MongoDB direct lookup (prefer populated `pages` / `site_pages` documents)
+    try {
+      const { connectTenantDB } = await import("@/lib/db");
+      const db = await connectTenantDB();
+      const nonEmptyQuery = { slug, "content.0": { $exists: true } };
+      const data =
+        (await db.collection("pages").findOne(nonEmptyQuery)) ||
+        (await db.collection("site_pages").findOne(nonEmptyQuery));
+      if (data) {
+        return serialize({
+          ...data,
+          _id: data._id ? String(data._id) : data.id,
+          id: data.id || (data._id ? String(data._id) : undefined),
+        });
+      }
+    } catch (e) {
+      console.warn("Tenant MongoDB page fetch failed, trying CMS API", e);
+    }
+
+    // 2. Fallback: CMS Pages API (with no-store cache)
     try {
       const response = await fetch(`${apiBase}/api/cms/pages?slug=${encodeURIComponent(slug)}`, {
         method: "GET",
@@ -85,7 +104,7 @@ export const getPageData = async (slug: string) => {
       if (response.ok) {
         const result = await response.json();
         const pageData = result?.data || result;
-        if (pageData && (pageData.content || pageData.id || pageData._id)) {
+        if (pageData && Array.isArray(pageData.content) && pageData.content.length > 0) {
           return serialize({
             ...pageData,
             _id: pageData._id || pageData.id,
@@ -99,12 +118,14 @@ export const getPageData = async (slug: string) => {
       console.warn(`CMS API fetch failed for slug: ${slug}`, apiErr);
     }
 
-    // 2. Fallback: MongoDB direct lookup
+    // 3. Fallback: Any matching MongoDB doc (even with empty content)
     try {
-      const { getPageModel } = await import("@/models");
-      const PageModel = await getPageModel();
-      const data = await PageModel.findOne({ slug });
-      if (data?.content) {
+      const { connectTenantDB } = await import("@/lib/db");
+      const db = await connectTenantDB();
+      const data =
+        (await db.collection("pages").findOne({ slug })) ||
+        (await db.collection("site_pages").findOne({ slug }));
+      if (data) {
         return serialize({
           ...data,
           _id: data._id ? String(data._id) : data.id,
@@ -112,10 +133,10 @@ export const getPageData = async (slug: string) => {
         });
       }
     } catch (e) {
-      console.warn("Tenant site_pages fetch failed, falling back to public site fetch", e);
+      console.warn("Tenant MongoDB fallback fetch failed, falling back to public site fetch", e);
     }
 
-    // 3. Fallback: Public site contract
+    // 4. Fallback: Public site contract
     return serialize(normalizePublicPage(await fetchPublicSitePage(slug)));
   } catch (error) {
     console.error(`Error in getPageData for slug: ${slug}`, error);
@@ -229,7 +250,7 @@ export const getTenantRegistry = cache(async () => {
   try {
     return serialize(brandingFromPublicSite(await fetchPublicSitePage("home")));
   } catch (error) {
-    console.error("Error reading public branding contract:", error);
+    console.warn("Public branding contract unavailable, using fallback:", error);
     return null;
   }
 });
